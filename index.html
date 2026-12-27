@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cuaderno de cuentas (iPhone)</title>
+<meta name="claude:search" content="Cuaderno para practicar sumas, restas, multiplicaciones y divisiones con cajetín. Se eligen las cifras y filas, se resuelve en la cuadrícula y se corrige. Parece una libreta escolar.">
+<style>
+:root{color-scheme:light;--bg:#fbfdff;--line:#d5e6f5;--ink:#17233d;--pen:#1d4ed8;--red:#c62828;--ok:#187a43;--box:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a29;--line:#243450;--ink:#e8eefb;--pen:#8fb4ff;--red:#ff8a80;--ok:#6fd99a;--box:#1b263b}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121a29;--line:#243450;--ink:#e8eefb;--pen:#8fb4ff;--red:#ff8a80;--ok:#6fd99a;--box:#1b263b}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;color:var(--ink);background:var(--bg) linear-gradient(var(--line) 1px,transparent 1px) 0 0/24px 24px;font-family:system-ui,sans-serif;text-align:center;min-height:100vh}
+body{background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px)}
+h1{font-size:1.5rem;margin:4px 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
+button,select{font:inherit;color:var(--ink);background:var(--box);border:2px solid var(--pen);border-radius:8px;padding:8px 12px}
+button.on,#check{background:var(--pen);color:var(--bg)}
+label{display:flex;gap:6px;align-items:center}
+#sheet{--c:38px;margin:18px auto;display:inline-block;font-size:calc(var(--c)*.7);font-variant-numeric:tabular-nums}
+.l{display:flex;justify-content:flex-end;min-height:var(--c)}
+.d,input{width:var(--c);height:var(--c);flex:none;display:flex;align-items:center;justify-content:center}
+input{font:inherit;text-align:center;color:var(--pen);background:var(--box);border:1px solid var(--pen);border-radius:4px;padding:0}
+input.small{height:calc(var(--c)*.7);font-size:60%;border-style:dashed}
+input.ok{color:var(--ok);border:2px solid var(--ok)}input.ko{color:var(--red);border:2px solid var(--red)}
+.bar{border-top:3px solid var(--ink);margin:3px 0;padding-top:3px}
+.div{display:flex;align-items:flex-start;text-align:left}
+.left{padding-right:8px}.left .l{justify-content:flex-start}
+.right{border-left:3px solid var(--ink)}
+.right .l{justify-content:flex-start;padding-left:8px}
+.caj{border-bottom:3px solid var(--ink);padding-bottom:3px}
+input.turn{background:#ffe066;color:#17233d;outline:3px solid #f59f00;position:relative}
+#fields input{width:8em;font-size:1.2rem}
+input,select,button{-webkit-appearance:none;appearance:none;border-radius:8px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+select{-webkit-appearance:menulist;appearance:auto}
+#sheet input{font-size:max(16px,calc(var(--c)*.6))}#sheet input.small{font-size:16px}
+#msg{min-height:1.5em;font-weight:700}
+</style></head><body>
+<h1>Cuaderno de cuentas</h1>
+<div class="row" id="ops"></div>
+<div class="row" id="opts"></div>
+<div class="row"><button id="mine">✏️ Poner mi cuenta</button></div>
+<div id="own" hidden><div class="row" id="fields"></div><div class="row"><button id="go">Crear cuenta</button></div></div>
+<div id="sheet"></div>
+<div id="msg" role="status"></div>
+<div class="row"><button id="check">Corregir</button><button id="new">Otra cuenta</button><button id="sol">Ver solución</button><button id="clr">Borrar</button></div>
+<p id="score">Cuentas bien: 0</p>
+<script>
+const OPS={s:'Sumar',r:'Restar',m:'Multiplicar',d:'Dividir'};
+const CFG={s:[['Cifras',[3,4,5,6]],['Filas',[2,3,4]]],r:[['Cifras',[4,5,6]]],m:[['Cifras',[4,5,6]],['Por cifras',[2,3]]],d:[['Cifras del dividendo',[4,5,6]],['Cifras del divisor',[2,3]]]};
+const val={s:[3,2],r:[4],m:[4,2],d:[4,2]};
+let op='s',checks=[],score=0,done=false,order=[];
+const $=id=>document.getElementById(id);
+const rnd=n=>Math.floor(10**(n-1)+Math.random()*9*10**(n-1));
+function menu(){
+ $('ops').innerHTML='';$('opts').innerHTML='';
+ for(const k in OPS){const b=document.createElement('button');b.textContent=OPS[k];b.className=k==op?'on':'';b.onclick=()=>{op=k;menu();make()};$('ops').append(b)}
+ CFG[op].forEach(([name,list],i)=>{const l=document.createElement('label'),s=document.createElement('select');
+  list.forEach(v=>s.add(new Option(v,v)));s.value=val[op][i];s.onchange=()=>{val[op][i]=+s.value;make()};l.append(name,s);$('opts').append(l)});
+}
+function el(cls,parent){const e=document.createElement('div');e.className=cls;parent.append(e);return e}
+function input(parent,dir,small){const i=document.createElement('input');i.type='text';i.inputMode='numeric';i.pattern='[0-9]*';i.autocomplete='off';if(small)i.className='small';i.dataset.dir=dir;parent.append(i);return i}
+function text(parent,str,cols){const l=el('l',parent);const a=[...str];while(a.length<cols)a.unshift('');a.forEach(c=>el('d',l).textContent=c);return l}
+function cells(parent,cols,dir,small){const l=el('l',parent),a=[];for(let i=0;i<cols;i++)a.push(input(l,dir,small));return a}
+function answer(inputs,value){checks.push({inputs,value:String(value)})}
+function mark(i){document.querySelectorAll('.turn').forEach(e=>e.classList.remove('turn'));if(i){i.classList.add('turn');i.focus({preventScroll:true})}}
+function back(c){order.push(...[...c.inputs].reverse())}
+function make(my){
+ const S=$('sheet');S.innerHTML='';$('msg').textContent='';checks=[];order=[];done=false;
+ $('own').hidden=true;let [a,b]=val[op],cols;
+ if(my){const len=x=>String(x).length;if(op=='s'){a=Math.max(...my.map(len));b=my.length}else{a=len(my[0]);b=len(my[1])}}
+ const size=n=>S.style.setProperty('--c',Math.min(40,Math.floor((innerWidth-44)/n))+'px');
+ if(op=='s'){
+  const n=my||Array.from({length:b},()=>rnd(a)),res=n.reduce((x,y)=>x+y);cols=a+2;size(cols);
+  const car=cells(S,a,-1,true);car[a-1].style.visibility='hidden';
+  n.forEach((x,i)=>text(S,(i==b-1?'+':' ')+String(x),cols));
+  const bar=el('bar',S);answer(cells(bar,String(res).length,-1),res);back(checks[checks.length-1]);
+ }else if(op=='r'){
+  let x=rnd(a),y=rnd(a);if(y>x)[x,y]=[y,x];if(x==y)x++;if(my)[x,y]=my;cols=a+1;size(cols);
+  text(S,String(x),cols);text(S,'−'+y,cols);answer(cells(el('bar',S),String(x-y).length,-1),x-y);back(checks[checks.length-1]);
+ }else if(op=='m'){
+  const [x,y]=my||[rnd(a),rnd(b)];cols=a+b+1;size(cols);
+  text(S,String(x),cols);text(S,'×'+y,cols);
+  const p=el('bar',S);
+  if(b>1)[...String(y)].reverse().forEach((d,i)=>{const l=el('l',p);for(let k=0;k<String(x*d).length;k++)input(l,-1);for(let k=0;k<i;k++)el('d',l);
+   answer([...l.querySelectorAll('input')],x*d);checks[checks.length-1].optional=true;back(checks[checks.length-1])});
+  answer(cells(el('bar',S),String(x*y).length,-1),x*y);back(checks[checks.length-1]);
+ }else{
+  const [x,y]=my||[rnd(a),rnd(b)],q=Math.floor(x/y),Q=String(q),X=String(x),first=a-Q.length;
+  size(a+Math.max(Q.length,b)+1);
+  const w=el('div',S),L=el('left',w),R=el('right',w);
+  w.className='div';
+  text(L,X,a);text(el('caj',R),String(y),b);
+  const qc=cells(R,Q.length,1);answer(qc,q);checks[checks.length-1].free=true;
+  let cur=+X.slice(0,first+1);
+  let row,rest;
+  [...Q].forEach((d,i)=>{const p=first+i,rs=String(cur-d*y),next=X[p+1]||'';
+   order.push(qc[i]);
+   if(d!=='0'){const l=el('l',L),st=Math.max(0,p-b);
+    for(let k=0;k<st;k++)el('d',l);
+    const all=Array.from({length:a-st},()=>input(l,1)),rc=all.slice(0,p-st+1);
+    rest=all.slice(p-st+1);row={inputs:all,value:' '.repeat(rc.length-rs.length)+rs,zeros:rc.length-rs.length};
+    checks.push(row);order.push(...rc.reverse())}
+   if(next){row.value+=next;order.push(rest.shift())}
+   cur=+(rs+next)});
+  checks.forEach(c=>{if('zeros'in c)c.value=c.value.padEnd(c.inputs.length)});
+ }
+ mark(order[0]);
+}
+$('sheet').addEventListener('input',e=>{const i=e.target;i.value=String(e.data||i.value).replace(/\D/g,'').slice(-1);i.classList.remove('ok','ko');
+ if(!i.value)return;const k=order.indexOf(i);if(k>=0)mark(order[k+1])});
+$('sheet').addEventListener('focusin',e=>{if(e.target.tagName!='INPUT')return;document.querySelectorAll('.turn').forEach(x=>x.classList.remove('turn'));e.target.classList.add('turn');e.target.select()});
+$('check').onclick=()=>{let good=true;
+ checks.forEach(({inputs,value,optional,free,zeros})=>{
+  if(zeros!==undefined){inputs.forEach((i,k)=>{const want=value[k].trim(),ok=i.value===want||(k<zeros&&i.value==='0');i.classList.remove('ok','ko');if(i.value||want)i.classList.add(ok?'ok':'ko');if(!ok)good=false});return}
+  if(free){const ok=inputs.map(i=>i.value).join('')===value;inputs.forEach(i=>{i.classList.remove('ok','ko');if(i.value||!ok)i.classList.add(ok?'ok':'ko')});if(!ok)good=false;return}
+  if(optional&&inputs.every(i=>!i.value))return;
+  const exp=value.padStart(inputs.length,' ');
+  inputs.forEach((i,k)=>{const want=exp[k].trim(),ok=i.value===want||(!i.value&&want==='0'&&value!=='0')&&false||(i.value==='0'&&!want);
+   i.classList.remove('ok','ko');if(i.value||want)i.classList.add(ok?'ok':'ko');if(!ok&&!(value==='0'&&k<inputs.length-1&&!i.value))good=false})});
+ $('msg').textContent=good?'¡Muy bien! Todo correcto.':'Revisa las casillas en rojo.';
+ $('msg').style.color=good?'var(--ok)':'var(--red)';
+ if(good&&!done){done=true;$('score').textContent='Cuentas bien: '+(++score)}};
+$('sol').onclick=()=>{done=true;checks.forEach(({inputs,value,free})=>{const e=free?value.padEnd(inputs.length,' '):value.padStart(inputs.length,' ');inputs.forEach((i,k)=>{i.value=e[k].trim();i.classList.remove('ok','ko')})});$('msg').textContent='';};
+$('clr').onclick=()=>{document.querySelectorAll('#sheet input').forEach(i=>{i.value='';i.classList.remove('ok','ko')});$('msg').textContent='';mark(order[0])};
+$('new').onclick=()=>make();
+const NAMES={s:['Número 1','Número 2','Número 3 (opcional)','Número 4 (opcional)'],r:['Número mayor','Número que se resta'],m:['Número','Se multiplica por'],d:['Dividendo','Divisor']};
+$('mine').onclick=()=>{$('own').hidden=!$('own').hidden;$('fields').innerHTML='';$('msg').textContent='';
+ NAMES[op].forEach(n=>{const l=document.createElement('label'),i=document.createElement('input');i.inputMode='numeric';i.maxLength=op=='m'&&n!='Número'?4:7;l.append(n,i);$('fields').append(l)})};
+$('go').onclick=()=>{const t=[...$('fields').querySelectorAll('input')].map(i=>i.value.trim()),f=t.filter(v=>v!=='');
+ const n=f.map(Number);let err='';
+ if(f.length<2||f.some(v=>!/^\d+$/.test(v)))err='Escribe al menos dos números, solo con cifras.';
+ else if(op=='r'&&n[0]<n[1])err='El primer número tiene que ser el mayor.';
+ else if(op=='d'&&(!n[1]||n[0]<n[1]))err='El divisor no puede ser 0 ni mayor que el dividendo.';
+ if(err){$('msg').textContent=err;$('msg').style.color='var(--red)';return}
+ make(n)};
+menu();make();
+</script></body></html>
